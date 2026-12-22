@@ -1,6 +1,6 @@
 const header=`#version 300 es
 precision highp float;
-uniform float time,ratio,px,mag,rate,spin,tilt,turn,roll,burst,facet,star,flash,drive;
+uniform float time,ratio,px,mag,rate,spin,tilt,turn,roll,burst,facet,star,flash,inHalo,drive;
 uniform vec2 res;
 uniform float sea,center,portrait,foot;
 uniform vec4 touchPos,flow;
@@ -10,6 +10,7 @@ const float PI=3.14159265;
 mat2 rot(float a){return mat2(cos(a),sin(a),-sin(a),cos(a));}
 float hash(vec2 p){vec3 f=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));f+=dot(f,f.yzx+33.33);return fract((f.x+f.y)*f.z);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
+float s5(float x){return x*x*x*(x*(x*6.-15.)+10.);}
 `;
 const quad=header+`out vec2 uv;void main(){uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(uv*2.-1.,0,1);}`;
 const vs=header+`
@@ -29,7 +30,20 @@ void main(){
  uint id=uint(gl_VertexID);
  float rnd=float((id*2654435761u)>>8u)/16777216.;
  float j=hash(vec2(float(gl_VertexID%997),float(gl_VertexID/997)));
- float u=clamp((rate-.16*rnd)/.84,0.,1.),v=u*u*(3.-2.*u),e=sin(PI*v);
+ float u,v,e,pull=0.;
+ if(burst==1.){
+  float tRad=clamp(length(initial.xz)/.31,0.,1.);
+  float stagger=(1.-tRad)*.11+.11*rnd;
+  u=clamp((rate-stagger)/max(.62,1.-stagger),0.,1.);
+  v=s5(u);e=sin(PI*v);
+ }else if(burst<0.){
+  float gRad=clamp(length(initial.xz)/1.35,0.,1.);
+  float stagger=gRad*.16+.10*rnd;
+  u=clamp((rate-stagger)/max(.60,1.-stagger),0.,1.);
+  v=s5(u);e=sin(PI*v);
+ }else{
+  u=clamp((rate-.16*rnd)/.84,0.,1.);v=u*u*(3.-2.*u);e=sin(PI*v);
+ }
  vec3 dest=goal.xyz;
  float family=newlight.w;
  float orbit=length(dest.xz);
@@ -52,26 +66,21 @@ void main(){
  dest.xy=rot(roll)*dest.xy;
  if(galaxy>.5)dest.x*=1.+smoothstep(.56,1.35,orbit)*max(0.,ratio*.56-1.);
  vec3 pos=mix(initial.xyz,dest,v);
- float k=burst==1.?.25:burst<0.?-.26:.12;
- 
  if(burst==1.){
-  float pull=smoothstep(0.,.17,u)*(1.-smoothstep(.18,.42,u));
-  float launch=smoothstep(.14,.47,u),settle=smoothstep(.34,1.,u);
-  float l=length(goal.xz);
-  float a=6.283*floor(j*16.)/16.+.068*sin(rnd*92.)+l*2.65+1.45*launch+spin;
-  float r=.12+mix(.84,1.94,smoothstep(.52,.99,j))*pow(rnd,.66);
-  vec3 wave=vec3(r*cos(a),.071*sin(6.*a+12.*l)+.094*(hash(vec2(j,rnd))-.5),r*sin(a));
-  wave.yz=rot(.36+.53*j)*wave.yz;
-  wave.xy=rot(.14)*wave.xy;
-  pos=mix(initial.xyz*(1.-.57*pull),mix(wave,dest,settle),launch);
-  pos+=e*.032*vec3(sin(j*21.),cos(j*51.),sin(rnd*57.));
+  pull=smoothstep(0.,.24,u)*(1.-smoothstep(.24,.56,u));
+  float spread=smoothstep(.18,.66,u)*(1.-smoothstep(.60,1.,u));
+  pos=mix(initial.xyz*(1.-.10*pull),dest,v);
+  pos.xz=rot(e*(1.05+.55*rnd))*pos.xz;
+  pos.xz*=1.+.24*spread*(.45+.55*rnd);
+  pos.y+=.045*e*sin(j*19.+rnd*12.);
  }else if(burst<0.){
-  float a=spin+6.283*floor(j*4.)/4.+10.*dest.y-2.75*u+rnd*.42;
-  float r=.056+.58*(.37-dest.y)+.053*sin(j*14.);
-  vec3 wave=vec3(r*cos(a),dest.y+.056*cos(11.*j),r*sin(a));
-  pos=mix(mix(initial.xyz,wave,smoothstep(0.,.62,u)),dest,smoothstep(.43,1.,u));
- }else{pos+=e*vec3(.058*sin(j*92.),.089*(rnd-.5),.06*cos(j*92.));}
- pos.xz=rot(e*k*(1.22+.6*rnd))*pos.xz;
+  pos.xz=rot(-e*(1.18+.48*rnd))*pos.xz;
+  pos.xz*=1.+.18*e*(.4+.6*rnd);
+  pos.y+=.042*e*cos(j*17.+length(initial.xz)*3.);
+ }else{
+  pos+=e*vec3(.058*sin(j*92.),.089*(rnd-.5),.06*cos(j*92.));
+  pos.xz=rot(e*.12*(1.22+.6*rnd))*pos.xz;
+ }
  // Start a new morph at the last drawn position, carrying through its residual momentum.
  pos+=oldSpeed.xyz*(.205*(1.-exp(-10.*rate))*(1.-v));
  vec3 shift=vec3(0.),vel=vec3(0.);
@@ -124,7 +133,8 @@ void main(){
  float glint=pow(max(0.,sin(2.5*time+j*796.)),14.);
  float diameter=max(1.06,sz*px*(.87+.13*flick)*perspective*sqrt(mag));
  gl_PointSize=diameter;
- float gain=(sz>6.?1.32:1.)*(1.+glint*.91)*flick*(.78+.43*perspective);
+ float glintAmt=burst==0.?.91:mix(.91,.28,e);
+ float gain=(sz>6.?1.32:1.)*(1.+glint*glintAmt)*flick*(.78+.43*perspective);
  gain*=min(1.,pow(max(.32,sz*px*sqrt(mag))/diameter,1.5));
  // Back branches are quieter, leaving the nearest decorations readable.
  float treeGain=mix(.25,1.06,smoothstep(-.055,.09,q.z));
@@ -136,7 +146,10 @@ void main(){
  // Snapshot the visible (including captured) radiance, not the unattenuated goal.
  tint.rgb=mix(oldlight.rgb,newlight.rgb*mix(1.,treeGain,1.-galaxy),v);
  tint.rgb=mix(tint.rgb,tint.rgb*.58+tone*.47*max(tint.r,max(tint.g,tint.b)),held)*mix(1.,.107,held);
- power=vec4(tint.rgb*gain*mix(.78,.49,star)*(1.-e*.26),sz);
+ float sc=clamp(star,0.,1.);
+ float starCurve=burst==0.?star:(sc<=0.?0.:pow(sc,burst>0.?.62:1.55));
+ float transDim=burst==0.?1.-e*.26:burst>0.?(1.-.34*pull)*(1.-.24*e):1.-.34*e;
+ power=vec4(tint.rgb*gain*mix(.78,.49,starCurve)*transDim,sz);
 }`;
 const pointfrag=header+`in vec4 power;out vec4 color;void main(){
  vec2 p=gl_PointCoord*2.-1.;float r=dot(p,p);if(r>1.)discard;
@@ -288,15 +301,26 @@ void main(){
  vec2 contact=vec2(p.x,elevation)/mag;
  float pool=exp(-abs(contact.y)*189.-abs(contact.x)*13.);
  env+=tone*(pool*(.39+.25*shift)+.07*exp(-length(contact)*21.))*pow(star,4.);
- vec2 d=p-vec2(0.,center+mag*.383*pow(star,burst==1.?3.:1.));
- env+=glitter(d,tone,pow(star,5.)*(.55+.05*sin(t*2.3)));
- env+=glitter(p-vec2(0.,.512),tone,flash*2.);
+ vec2 d=p-vec2(0.,center+mag*.383*star);
+ env+=glitter(d,tone,pow(max(star,0.),5.)*(.55+.05*sin(t*2.3)));
+ if(flash>.001){
+  float r=length(p-vec2(0.,.512));
+  float dr=(r-(.06+.42*rate))*9.5;
+  float ring=exp(-dr*dr);
+  env+=tone*flash*(.065*exp(-4.8*r)+.095*ring);
+ }
+ if(inHalo>.001){
+  float r=length(p-vec2(0.,center));
+  float ringR=mix(.48,.05,smoothstep(.05,.92,rate));
+  float dr=(r-ringR)*9.;
+  float ring=exp(-dr*dr);
+  env+=tone*inHalo*(.048*exp(-5.2*r)+.082*ring);
+ }
  if(space>.005){
   vec2 spot=p-vec2(0.,center)-touchPos.xy*mag;
   float r=length(spot);
   env+=tone*(.42*exp(-r*17.)+.96*exp(-r*49.))*flow.z*space*space*(1.-.71*impact);
  }
- env+=tone*flash*.19*exp(-2.5*length(p-vec2(0.,.5)));
  // sparse wind-blown pinpricks of snow
  vec2 snowpos=p+vec2(-.011*t+.008*sin(t*.75+p.y*4.),t*.025);
  env+=vec3(.7,.83,1.)*(field(snowpos,15.,t*.24)+.6*field(snowpos*1.51+12.,16.,t*.34));

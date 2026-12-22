@@ -65,7 +65,7 @@ function linkPoints(){
  attrib(5,live,32);attrib(6,live,48)
 }
 const colours=[[1,.522,.144],[.32,.705,1],[.26,1,.785],[1,.46,.078],[.25,.59,1],[.502,.91,1]];
-let values={time:0,drive:0,spin:.12,tilt:0,roll:0,rate:1,burst:0,star:1,turn:0,flash:0,tone:colours[0]};
+let values={time:0,drive:0,spin:.12,tilt:0,roll:0,rate:1,burst:0,star:1,turn:0,flash:0,inHalo:0,tone:colours[0]};
 function use(pr){
  G.useProgram(pr.p);
  for(const [name,u] of Object.entries(pr.loc)){
@@ -117,7 +117,7 @@ function change(k){
  current=galaxy?3+kind:kind;
  shape(current);
  oldMag=values.mag;oldStar=values.star;oldTone=values.tone.slice();start=time;
- duration=slow?.68:galaxy?2.78:was?2.4:1.87;values.rate=0;values.burst=galaxy?1:was?-1:0;
+ duration=slow?.68:galaxy?2.95:was?2.8:1.87;values.rate=0;values.burst=galaxy?1:was?-1:0;
  omega=angular=wind=swirl=0;
  buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===(galaxy?3:kind))));
  buttons[3].setAttribute('aria-label',galaxy?'平息星流':'展开银河');
@@ -127,7 +127,7 @@ function draw(stamp){
  requestAnimationFrame(draw);
  if(document.hidden){last=0;return}
  const dt=last?min(.05,(stamp-last)/1000):0;last=stamp;time+=dt;
- let g=current>=3,x=clamp((time-start)/duration),v=x*x*(3-2*x);
+ let g=current>=3,x=clamp((time-start)/duration),v=values.burst?x*x*x*(x*(x*6-15)+10):x*x*(3-2*x);
  if(!g&&!drag){
   omega*=exp(-dt*3.26);yaw+=dt*((slow?0:.083)+omega)
  }
@@ -154,7 +154,7 @@ function draw(stamp){
   touchPos:[...coord(px1,py1),...coord(px0,py0)],flow:[vx/mag,vy/mag,weight,0],
   spin:g?swirl+time*(slow?.017:.086):yaw,tilt:angle,drive:current===2||current===5?1:0,
   roll:g?[.197,-.165,.208][kind]:0,star,rate:x,ratio:A,mag,
-  px:clamp(H/840,.55,2.47)*(touch?1.19:1),tone:oldTone.map((f,j)=>lerp(f,colours[current][j],v)),flash:values.burst===1?exp(-((x-.273)**2)*144):0});
+  px:clamp(H/840,.55,2.47)*(touch?1.19:1),tone:oldTone.map((f,j)=>lerp(f,colours[current][j],v)),flash:values.burst===1?sin(Math.PI*x)*exp(-((x-.34)**2)*24):0,inHalo:values.burst===-1?sin(Math.PI*x)*exp(-((x-.54)**2)*20):0});
  px0=px1;py0=py1;
  if(frame++%3===0){
   curtain.bind();use(sky);G.bindVertexArray(empty);G.drawArrays(G.TRIANGLES,0,3)
@@ -204,7 +204,7 @@ cn.addEventListener('pointermove',e=>{
   impact=max(impact,clamp((speed-.44)/1.67));
   energy=clamp(energy+Math.hypot(dx,dy)/h*impact*.77)
  }else if(drag.path>4){
-  let da=dx*5.7/min(innerHeight,innerWidth);
+  let da=-dx*5.7/min(innerHeight,innerWidth);
   yaw+=da;omega=clamp(da/elapsed,-3.9,3.9)
  }
  Object.assign(drag,{x:e.clientX,y:e.clientY,t:e.timeStamp})
@@ -231,11 +231,42 @@ addEventListener('keydown',e=>{
  if(current<3&&(e.key==='ArrowLeft'||e.key==='ArrowRight'))yaw+=e.key==='ArrowLeft'?-.15:.15
 });
 const sound=document.querySelector('#sound'),music=new Audio(tune);music.loop=true;music.volume=.38;
-let ctx=null;
-sound.onclick=async()=>{
- if(!music.paused){music.pause();sound.setAttribute('aria-pressed','false');return}
- try{ctx??=new AudioContext();await ctx.resume();await music.play();sound.setAttribute('aria-pressed','true')}catch{}
+let ctx=null,autoStart=true;
+function playMusic(){
+ if(music.paused)music.play()?.catch(()=>{}); // Gesture required on some browsers.
+}
+function enableChimes(){
+ try{
+  ctx??=new AudioContext();
+  if(ctx.state!=='running')ctx.resume().catch(()=>{});
+ }catch{} // Background music works independently of Web Audio.
+}
+const gestures=['pointerdown','touchend','click','keydown'];
+function unlockAudio(e){
+ if(sound.contains(e.target))return;
+ if(autoStart)playMusic();
+ if(!music.paused)enableChimes();
+ if(!autoStart&&ctx?.state==='running')clearGestures()
+}
+function clearGestures(){
+ for(const type of gestures)removeEventListener(type,unlockAudio,true)
+}
+music.onplaying=()=>{
+ if(music.paused)return;
+ autoStart=false;
+ sound.setAttribute('aria-pressed','true');
+ if(ctx?.state==='running')clearGestures()
 };
+music.onpause=music.onerror=()=>sound.setAttribute('aria-pressed','false');
+sound.onclick=()=>{
+ autoStart=false;
+ clearGestures();
+ if(!music.paused){music.pause();return}
+ playMusic();enableChimes()
+};
+for(const type of gestures)addEventListener(type,unlockAudio,{capture:true,passive:true});
+document.addEventListener('WeixinJSBridgeReady',()=>{if(autoStart)playMusic()},{once:true});
+playMusic();
 function chime(k){
  if(!ctx||music.paused)return;
  const at=ctx.currentTime;
